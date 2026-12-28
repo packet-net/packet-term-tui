@@ -8,11 +8,13 @@ name: deps
 # that is green does it commit to main, tag the next patch version, and hand off
 # to release.yml to cut the GitHub Release.
 #
-# Deliberately scoped to those two prefixes. Third-party pins (Terminal.Gui,
-# xunit, Microsoft.Extensions.*, ...) are left alone — they don't justify a
-# Packet.Term release on their own, and they can break the build outright (Terminal.Gui
-# 2.5 obsoleting TextView did, under TreatWarningsAsErrors=true). Bump those by hand,
-# when you're ready to do whatever porting work comes with them.
+# Deliberately scoped to those two prefixes, plus System.IO.Ports because
+# Packet.Kiss.Serial floors it and CPM turns a lower central pin into NU1109.
+# Other third-party pins (Terminal.Gui, xunit, Microsoft.Extensions.*, ...) are
+# left alone — they don't justify a Packet.Term release on their own, and they
+# can break the build outright (Terminal.Gui 2.5 obsoleting TextView did, under
+# TreatWarningsAsErrors=true). Bump those by hand, when you're ready to do
+# whatever porting work comes with them.
 #
 # If the build or tests fail against a new release, nothing is committed
 # and an issue is opened instead.
@@ -79,6 +81,9 @@ jobs:
             echo "::error::no Packet.* or M0lte.* pins found in $PROPS"
             exit 1
           fi
+          # Packet.Kiss.Serial floors System.IO.Ports; track it with the sweep so
+          # a raised floor cannot break restore again.
+          pkgs=$(printf '%s\nSystem.IO.Ports\n' "$pkgs" | sort -u)
 
           summary=""
           prefixes=""
@@ -93,7 +98,7 @@ jobs:
             lower=$(echo "$pkg" | tr '[:upper:]' '[:lower:]')
             latest=$(curl -sSf --retry 3 --retry-delay 5 \
                        "https://api.nuget.org/v3-flatcontainer/${lower}/index.json" \
-                     | tr ',' '\n' | tr -d '"[]{} ' | sed 's/^versions://' \
+                     | tr -d '\r' | tr ',' '\n' | tr -d '"[]{} ' | sed 's/^versions://' \
                      | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | tail -1)
 
             if [ -z "$latest" ]; then
@@ -103,6 +108,13 @@ jobs:
 
             if [ "$cur" = "$latest" ]; then
               echo "$pkg $cur (current)"
+              continue
+            fi
+
+            # Never move a pin backwards: nuget.org JSON can surface an older
+            # stable version than the one already pinned.
+            if [ "$(printf '%s\n%s\n' "$cur" "$latest" | sort -V | tail -1)" != "$latest" ]; then
+              echo "$pkg $cur (already newer than $latest)"
               continue
             fi
 
