@@ -24,6 +24,8 @@ on:
     # Mondays, 07:17 UTC. Off the hour on purpose — the top of the hour is when
     # GitHub's scheduler is most congested and queues cron runs.
     - cron: '17 7 * * 1'
+  repository_dispatch:  # from packet-net/deps, when a package used here is released
+    types: [upstream-released]
   workflow_dispatch:
     inputs:
       dry_run:
